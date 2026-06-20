@@ -16,29 +16,16 @@ from src.fake_llm import EchoLLM, FixedResponseLLM
 
 
 def test_classify_card_issue_returns_category():
-    # Simulate the LLM returning "CARD_ISSUE".
-    # FixedResponseLLM is a real CustomLLM — the classifier treats it
-    # exactly like any other LLM and calls `complete` on it.
     fake_llm = FixedResponseLLM(response="CARD_ISSUE")
     classifier = ComplaintClassifier(llm=fake_llm)
-
     result = classifier.classify("My card is blocked, I can't unblock it.")
-
-    # What we're testing: when the LLM returns a valid category, the
-    # classifier passes it through as-is.
     assert result == "CARD_ISSUE"
 
 
 def test_classify_invalid_category_falls_back_to_other():
-    # LLMs sometimes return things outside our taxonomy. We're testing the
-    # guardrail: "UNRELATED" isn't a valid category, so the classifier must
-    # fall back to "OTHER".
     fake_llm = FixedResponseLLM(response="UNRELATED")
     classifier = ComplaintClassifier(llm=fake_llm)
-
     result = classifier.classify("Customer service kept me waiting too long.")
-
-    # Confirms the whitelist guard is actually engaged.
     assert result == "OTHER"
 
 

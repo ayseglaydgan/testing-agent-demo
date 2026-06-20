@@ -92,20 +92,8 @@ class EchoLLM(CustomLLM):
         return gen()
 
 
-#Aynı LLM objesini kullanarak LLM bağlantısının aynısını simüle ediyor ancak her zaman sabit bir yanıt döndürüyor. Bu, testler için deterministik bir ortam sağlar.
+
 class FixedResponseLLM(CustomLLM):
-    """
-    A configurable fake: returns a fixed string given at construction time.
-
-    This is the fake you'll reach for most often. When testing the
-    classifier, the question we want to answer is "if the LLM returns X,
-    does my code behave correctly?". By fixing the LLM response, the test
-    becomes deterministic — which solves the core difficulty of testing
-    LLM-driven code.
-    """
-
-    # Pydantic field: supplied at construction time as
-    # `FixedResponseLLM(response="CARD_ISSUE")`.
     response: str
 
     @property
@@ -118,17 +106,14 @@ class FixedResponseLLM(CustomLLM):
 
     @llm_completion_callback()
     def complete(self, prompt: str, **kwargs: Any) -> CompletionResponse:
-        # Ignore the prompt entirely; return the configured response.
         return CompletionResponse(text=self.response)
 
     @llm_completion_callback()
     def stream_complete(self, prompt: str, **kwargs: Any) -> CompletionResponseGen:
-        # Again, required by the abstract contract — minimal implementation.
         def gen():
             yield CompletionResponse(text=self.response, delta=self.response)
         return gen()
 
-# Bir agent'in birden fazla LLM çağrısı yaptığı durumlar için tasarlanmış gelişmiş bir sahte LLM. Yapay zeka ajanları, tek bir çalıştırmada N ardışık LLM çağrısı yapabilir — her çağrının yanıtı, ajanın sonraki kararını (hangi aracı kullanacağı, hangi argümanlarla, ne zaman duracağı) yönlendirir. Agent davranışını deterministik olarak test etmek için, tüm N yanıtı sırayla önceden tanımlamamız gerekir. FakeLLMWithChain, bu "trajektori taklidi"ni mümkün kılar: ajanın tam karar zincirini önceden tanımlayın, ajanı çalıştırın, zinciri doğru şekilde takip ettiğini doğrulayın.
 class FakeLLMWithChain(CustomLLM):
     """
     A fake LLM that returns a CHAIN of pre-scripted responses, one per call,

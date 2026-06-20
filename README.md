@@ -24,12 +24,12 @@ own LLM base class.**
 
 There is an industry-wide convergence on this approach:
 
-| Source | Takeaway |
-| --- | --- |
-| Vargas (AI Enhanced Engineer) | "Use fakes, not mocks — agent infrastructure expects type compatibility." |
-| CallSphere 2026 | Over 80% of production LLM-pipeline tests are written against fake LLMs. |
-| MLOps Community 2025 | For deterministic tests, inject the LLM through the constructor; never `new` it inside. |
-| Laszlo Sragner | The Echo + Configurable Fake duo cleanly separates prompt-construction tests from business-logic tests. |
+| Source                        | Takeaway                                                                                                |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Vargas (AI Enhanced Engineer) | "Use fakes, not mocks — agent infrastructure expects type compatibility."                               |
+| CallSphere 2026               | Over 80% of production LLM-pipeline tests are written against fake LLMs.                                |
+| MLOps Community 2025          | For deterministic tests, inject the LLM through the constructor; never `new` it inside.                 |
+| Laszlo Sragner                | The Echo + Configurable Fake duo cleanly separates prompt-construction tests from business-logic tests. |
 
 **MagicMock** can imitate the `CompletionResponse` shape, but LlamaIndex's agent
 and callback layers don't recognize it as an actual LLM. A **Fake** that
@@ -108,15 +108,15 @@ python -m src.main
 
 ## What each file demonstrates on stage
 
-| File | Used to make this point |
-| --- | --- |
-| `src/classifier.py` | "No OpenAI anywhere — only the `LLM` interface." |
-| `src/fake_llm.py` | "Fake vs. Mock" distinction + why we extend `CustomLLM`. |
-| `tests/test_classifier.py` | "Four tests, zero network, fully deterministic." |
-| `src/main.py` | "Same classifier — only the constructor argument changed." |
-| `src/loan_agent.py` | "Same DI principle scaled up to a multi-step agent." |
-| `tests/test_loan_agent.py` | **Headline pattern.** Trajectory mocking — scripting an agent's full decision chain. |
-| `tests/test_rag_integration.py` | (For Q&A) "The same EchoLLM pattern tests RAG retrieval." |
+| File                            | Used to make this point                                                              |
+| ------------------------------- | ------------------------------------------------------------------------------------ |
+| `src/classifier.py`             | "No OpenAI anywhere — only the `LLM` interface."                                     |
+| `src/fake_llm.py`               | "Fake vs. Mock" distinction + why we extend `CustomLLM`.                             |
+| `tests/test_classifier.py`      | "Four tests, zero network, fully deterministic."                                     |
+| `src/main.py`                   | "Same classifier — only the constructor argument changed."                           |
+| `src/loan_agent.py`             | "Same DI principle scaled up to a multi-step agent."                                 |
+| `tests/test_loan_agent.py`      | **Headline pattern.** Trajectory mocking — scripting an agent's full decision chain. |
+| `tests/test_rag_integration.py` | (For Q&A) "The same EchoLLM pattern tests RAG retrieval."                            |
 
 ---
 
@@ -147,26 +147,13 @@ error recovery.** That's trajectory mocking.
 
 The three tests in `tests/test_loan_agent.py` cover:
 
-| Test | What it proves |
-| --- | --- |
-| `test_happy_path_trajectory_executes_all_tools_in_order` | Agent walks the full 4-step chain, calls all 3 tools in order |
+| Test                                                            | What it proves                                                                                                               |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `test_happy_path_trajectory_executes_all_tools_in_order`        | Agent walks the full 4-step chain, calls all 3 tools in order                                                                |
 | `test_error_recovery_when_tool_fails_agent_gracefully_responds` | When a tool returns "ERROR", the agent stops calling tools and produces a graceful response (the docs tool is never reached) |
-| `test_tool_receives_arguments_scripted_in_the_chain` | The tool receives the exact arguments the LLM's `Action Input` JSON specified — i.e. the LLM→tool argument bridge works |
+| `test_tool_receives_arguments_scripted_in_the_chain`            | The tool receives the exact arguments the LLM's `Action Input` JSON specified — i.e. the LLM→tool argument bridge works      |
 
 Prior art for this pattern: LangChain's `FakeListLLM`, PydanticAI's
 `TestModel`. The pattern is established; this is its LlamaIndex equivalent.
 
 ---
-
-## Suggested 8–10 minute on-stage flow
-
-1. **(~1 min)** Frame the problem: why LLM tests are flaky, expensive, slow.
-2. **(~2 min)** The pattern: DI + Fake. Reference the Java/Spring analogy.
-3. **(~3 min)** Walk through `classifier.py` and `fake_llm.py` side-by-side —
-   "no provider dependency leaks into production code".
-4. **(~2 min)** Run the tests live: 4 / 4 green in under 5 seconds.
-5. **(~1 min)** Show the QR code to this repo. "Take the pattern back to your
-   own pipelines."
-
-A QR code on the closing slide lets the audience clone the repo on the spot
-and try it themselves later.

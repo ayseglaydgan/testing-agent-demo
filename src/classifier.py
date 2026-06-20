@@ -67,9 +67,7 @@ class ComplaintClassifier:
             return "OTHER"
         return category
 
-    # Centralizing prompt construction makes the prompt itself test-friendly
-    # (see test_prompt_construction_is_correct) and gives us one place to
-    # change wording later.
+
     def _build_prompt(self, complaint_text: str) -> str:
         return (
             "Classify the following customer complaint into EXACTLY ONE of "
