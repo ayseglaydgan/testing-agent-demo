@@ -1,159 +1,95 @@
-# Complaint Classifier — LLM Testing Pattern Demo
+# Testing LLM code with fakes
 
-> Conference demo code — **Quality Engineering Day (internal), Amsterdam, 2026-07-01**.
-> This repo is the simplest possible version of the on-stage pattern:
-> unit-testing LLM-driven code with hand-written Fake LLMs.
+Unit tests for a small LLM classifier and a multi-step agent. They make no network calls, cost no tokens and give the same result on every run.
 
----
+This is the demo code from my talk "Testing the Untestable: How to Test AI Applications and What About Cost?" at QEDx 2026, ING's Quality Engineering Day in Amsterdam. The banking examples are made up for the talk.
 
-## What this project is
+## Run the tests
 
-A banking complaint classifier (`ComplaintClassifier`) built on the LlamaIndex
-LLM interface, plus the test scaffolding that lets us:
-
-1. Run **the same classifier** with a real OpenAI client in production, and
-2. Run it with a hand-written Fake LLM in tests.
-
-Zero code change to the classifier between the two. The pattern boils down to:
-**Dependency Injection + a Fake (not a Mock) + extending the framework's
-own LLM base class.**
-
----
-
-## Why this pattern?
-
-There is an industry-wide convergence on this approach:
-
-| Source                        | Takeaway                                                                                                |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Vargas (AI Enhanced Engineer) | "Use fakes, not mocks — agent infrastructure expects type compatibility."                               |
-| CallSphere 2026               | Over 80% of production LLM-pipeline tests are written against fake LLMs.                                |
-| MLOps Community 2025          | For deterministic tests, inject the LLM through the constructor; never `new` it inside.                 |
-| Laszlo Sragner                | The Echo + Configurable Fake duo cleanly separates prompt-construction tests from business-logic tests. |
-
-**MagicMock** can imitate the `CompletionResponse` shape, but LlamaIndex's agent
-and callback layers don't recognize it as an actual LLM. A **Fake** that
-genuinely extends `CustomLLM` is type-compatible, so the same tests scale up
-to agent scenarios.
-
----
-
-## The banking scenario
-
-A free-form customer complaint is classified into one of four categories:
-
-- `CARD_ISSUE` — blocked cards, ATM retention, lost/stolen cards
-- `ACCOUNT_ISSUE` — balance, IBAN, account operations
-- `LOAN_ISSUE` — applications, instalments, interest
-- `OTHER` — everything else (also where the classifier falls back if the LLM
-  returns anything outside the taxonomy)
-
-This isn't a literal ING workflow, but it's a plausible one — pre-classification
-of help-desk traffic is common in banking.
-
----
-
-## Setup
+You need Python 3 and two packages:
 
 ```bash
-# Virtual environment
+git clone https://github.com/ayseglaydgan/testing-agent-demo.git
+cd testing-agent-demo
 python3 -m venv .venv
 source .venv/bin/activate
-
-# Minimal dependencies
-pip install -r requirements.txt
-
-# Run unit tests (NO real OpenAI calls, NO network)
+pip install llama-index-core pytest
 pytest tests/ -v
 ```
 
-Expected output:
+You should see 7 passed and 2 deselected. The two deselected tests are the integration tests described below.
 
-```
-tests/test_classifier.py::test_classify_card_issue_returns_category PASSED
-tests/test_classifier.py::test_classify_invalid_category_falls_back_to_other PASSED
-tests/test_classifier.py::test_classify_empty_text_raises_value_error PASSED
-tests/test_classifier.py::test_prompt_construction_is_correct PASSED
-tests/test_loan_agent.py::test_happy_path_trajectory_executes_all_tools_in_order PASSED
-tests/test_loan_agent.py::test_error_recovery_when_tool_fails_agent_gracefully_responds PASSED
-tests/test_loan_agent.py::test_tool_receives_arguments_scripted_in_the_chain PASSED
+## The idea
 
-======================= 7 passed, 2 deselected ==========================
+The code under test never creates its own LLM. It receives one through the constructor, typed against LlamaIndex's `LLM` interface:
+
+```python
+classifier = ComplaintClassifier(llm=OpenAI(model="gpt-4o-mini"))          # production
+classifier = ComplaintClassifier(llm=FixedResponseLLM(response="CARD_ISSUE"))  # test
 ```
 
-The 2 "deselected" tests are opt-in integration tests — see below.
+The fakes extend LlamaIndex's own `CustomLLM` class, so the framework accepts them wherever it expects a model. A `MagicMock` doesn't work here: `ReActAgent` validates its `llm` argument and rejects it.
 
-### Integration tests (opt-in)
+There are three fakes in `src/fake_llm.py`:
 
-`tests/test_rag_integration.py` uses EchoLLM to test a RAG pipeline's
-retrieval behavior. Skipped by default because it downloads ~130 MB of
-embedding model weights on first run. To run:
+| Fake | What it returns | What you can test with it |
+| --- | --- | --- |
+| `FixedResponseLLM` | The same response every time | Your own logic around one LLM call |
+| `EchoLLM` | The prompt it received | Whether the prompt was built correctly |
+| `FakeLLMWithChain` | A scripted list of responses, one per call | A whole agent run |
 
-```bash
-pytest tests/ -m integration -v
-```
+## Testing an agent step by step
 
-Expected: 2 passed (~45 s on first run, ~5 s once cached).
-
-### Production example
-
-Optional — not needed for the demo:
-
-```bash
-export OPENAI_API_KEY=sk-...
-python -m src.main
-```
-
----
-
-## What each file demonstrates on stage
-
-| File                            | Used to make this point                                                              |
-| ------------------------------- | ------------------------------------------------------------------------------------ |
-| `src/classifier.py`             | "No OpenAI anywhere — only the `LLM` interface."                                     |
-| `src/fake_llm.py`               | "Fake vs. Mock" distinction + why we extend `CustomLLM`.                             |
-| `tests/test_classifier.py`      | "Four tests, zero network, fully deterministic."                                     |
-| `src/main.py`                   | "Same classifier — only the constructor argument changed."                           |
-| `src/loan_agent.py`             | "Same DI principle scaled up to a multi-step agent."                                 |
-| `tests/test_loan_agent.py`      | **Headline pattern.** Trajectory mocking — scripting an agent's full decision chain. |
-| `tests/test_rag_integration.py` | (For Q&A) "The same EchoLLM pattern tests RAG retrieval."                            |
-
----
-
-## Trajectory Mocking — The Headline Pattern
-
-`FixedResponseLLM` and `EchoLLM` solve the **single-call** case. Real agents
-make N sequential LLM calls in one run — each call's response steers the
-next decision (which tool to invoke, with what args, when to stop). To test
-agent behavior deterministically, every response in the chain must be
-controllable.
-
-That's what `FakeLLMWithChain` is for: it takes a `list[str]` of responses
-at construction time and returns them in order, one per call.
+An agent calls the LLM several times in one run, and each response decides the next step. `FakeLLMWithChain` lets you script all of them:
 
 ```python
 fake = FakeLLMWithChain(responses=[
-    "Thought: classify the intent.\nAction: classify_intent\nAction Input: {...}",
-    "Thought: check eligibility.\nAction: check_eligibility\nAction Input: {...}",
-    "Thought: list the documents.\nAction: list_required_docs\nAction Input: {...}",
-    "Thought: I have everything I need.\nAnswer: You are eligible...",
+    'Thought: classify the intent.\nAction: classify_intent\nAction Input: {"text": "I want a loan"}',
+    'Thought: check eligibility.\nAction: check_eligibility\nAction Input: {"customer_id": "C-1001"}',
+    'Thought: I have what I need.\nAnswer: You are eligible for a personal loan.',
 ])
 agent = create_loan_agent(llm=fake)
 ```
 
-The agent thinks it's reasoning. Actually we scripted every step.
-**Zero LLM cost, full coverage of tool selection, parameter passing, and
-error recovery.** That's trajectory mocking.
+The tests in `tests/test_loan_agent.py` then check that:
 
-The three tests in `tests/test_loan_agent.py` cover:
+- the agent calls the right tools in the right order
+- it stops calling tools and still answers when one of them returns an error
+- each tool receives the arguments the LLM asked for
 
-| Test                                                            | What it proves                                                                                                               |
-| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `test_happy_path_trajectory_executes_all_tools_in_order`        | Agent walks the full 4-step chain, calls all 3 tools in order                                                                |
-| `test_error_recovery_when_tool_fails_agent_gracefully_responds` | When a tool returns "ERROR", the agent stops calling tools and produces a graceful response (the docs tool is never reached) |
-| `test_tool_receives_arguments_scripted_in_the_chain`            | The tool receives the exact arguments the LLM's `Action Input` JSON specified — i.e. the LLM→tool argument bridge works      |
+If the agent makes more calls than you scripted, the fake raises an `IndexError`, so an unexpected extra step fails the test.
 
-Prior art for this pattern: LangChain's `FakeListLLM`, PydanticAI's
-`TestModel`. The pattern is established; this is its LlamaIndex equivalent.
+LangChain's `FakeListLLM` and PydanticAI's `TestModel` are built on a similar idea.
 
----
+## What these tests don't cover
+
+They test your code around the model: prompts, parsing, tool calls and error handling. They say nothing about how good the model's answers are. For that you need evals against a real model.
+
+## Files
+
+| File | Contents |
+| --- | --- |
+| `src/classifier.py` | Sorts a customer complaint into one of four categories and falls back to `OTHER` |
+| `src/loan_agent.py` | A ReAct agent with three stub tools |
+| `src/fake_llm.py` | The three fakes |
+| `src/main.py` | The same classifier with a real OpenAI model |
+| `tests/test_classifier.py` | Four unit tests for the classifier |
+| `tests/test_loan_agent.py` | Three tests that run the agent on scripted responses |
+| `tests/test_rag_integration.py` | Two integration tests for RAG retrieval |
+
+## Integration tests
+
+These use a real embedding model with `EchoLLM` to check what a RAG pipeline retrieves. The first run downloads about 130 MB of model weights.
+
+```bash
+pip install -r requirements.txt
+pytest tests/ -m integration -v
+```
+
+## Run it with a real model
+
+```bash
+pip install -r requirements.txt
+export OPENAI_API_KEY=sk-...
+python -m src.main
+```

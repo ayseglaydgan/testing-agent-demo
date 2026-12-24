@@ -17,9 +17,8 @@ KEY DISTINCTION (called out on stage) — Mock vs. Fake:
   code interoperates with something that fulfills the same contract a
   real provider would.
 
-Industry consensus (Vargas / CallSphere 2026 / Laszlo Sragner):
-Fakes are preferred for unit-testing LLM-driven code. Mocks can be
-misleading when testing prompt construction or agent orchestration.
+Mocks can be misleading when testing prompt construction or agent
+orchestration, so this project uses fakes.
 """
 
 from typing import Any
@@ -45,7 +44,8 @@ from llama_index.core.llms import (
 from llama_index.core.llms.callbacks import llm_completion_callback
 
 
-# EchoLLM — LLM'e gönderilen promptu kaydeden ve yanıt olarak aynı metni döndüren basit bir sahte LLM. Özellikle RAG sınıflandırıcısının LLM'e gönderdiği promptun içeriğini test etmek için kullanılır. Testler, `last_prompt` alanını kontrol ederek sınıflandırıcının doğru promptu oluşturduğunu doğrulayabilir.
+# EchoLLM records the prompt it receives and returns it as the response.
+# Tests read `last_prompt` to check that the right prompt was built.
 class EchoLLM(CustomLLM):
     """
     The simplest fake: returns the prompt back as the response.
